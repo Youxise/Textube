@@ -54,14 +54,14 @@ L'objectif principal était de créer une solution complète permettant de trans
 ## Technologies utilisées
 
 ### Backend
-- **Python 3.10** : Langage principal
+- **Python 3.10** : Langage de programmation principal
 - **Flask** : Framework web léger et flexible
 - **Whisper (OpenAI)** : Modèle IA de transcription audio
 - **yt-dlp** : Téléchargement de vidéos YouTube
 
 ### Moteur de recherche
 - **Elasticsearch** : Base de données NoSQL orientée recherche
-- **Analyseurs personnalisés** : Pour le traitement du texte (stemming, stopwords)
+- **Analyseurs personnalisés** : Pour le traitement du texte (racinisation, mots vides)
 
 ### Frontend
 - **HTML/CSS** : Interface utilisateur simple et responsive
@@ -95,7 +95,7 @@ Textube/
 - ✅ Support de multiples formats de fichiers
 
 ### Performances
-- Transcription rapide avec le modèle Whisper "small"
+- Transcription rapide avec le modèle Whisper (version "small" configurée)
 - Recherche quasi-instantanée grâce à Elasticsearch
 - Segmentation intelligente par tranches de 30 secondes
 - Mise en évidence automatique des résultats
@@ -125,11 +125,14 @@ Textube rend accessible le contenu multimédia en permettant :
 
 ### Installation des dépendances
 ```bash
-pip install flask
-pip install openai-whisper
-pip install elasticsearch
-pip install yt-dlp
-pip install werkzeug
+# Créer un fichier requirements.txt avec les dépendances suivantes :
+# flask
+# openai-whisper
+# elasticsearch
+# yt-dlp
+# werkzeug
+
+pip install -r requirements.txt
 ```
 
 ### Lancement
