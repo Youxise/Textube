@@ -1,80 +1,155 @@
+"""Elasticsearch indexing and search functions."""
+import hashlib
+import logging
+import config
 
-# Function to index the transcription and segments into Elasticsearch
-def index_transcription(es, index_name, segments):
-    for segment in segments:
+logger = logging.getLogger(__name__)
+
+def index_transcription(es, index_name, segments, video_identifier):
+    """Index transcription segments into Elasticsearch.
+    
+    Args:
+        es: Elasticsearch client
+        index_name: Name of the index
+        segments: List of segment dictionaries with text, start, end
+        video_identifier: Unique identifier for the video/audio source
+    """
+    logger.info(f"Indexing {len(segments)} segments for video: {video_identifier}")
+    
+    for i, segment in enumerate(segments):
+        # Create unique ID based on video + segment position
+        doc_id = hashlib.md5(f"{video_identifier}_{i}".encode()).hexdigest()
+        
         doc = {
             'text': segment['text'],
             'start_time': segment['start'],
-            'end_time': segment['end']
+            'end_time': segment['end'],
+            'video_id': video_identifier
         }
-        es.index(index=index_name, body=doc)
+        
+        # Use ID to avoid duplicates (will update if exists)
+        es.index(index=index_name, id=doc_id, body=doc)
+    
+    logger.info(f"Successfully indexed {len(segments)} segments")
 
-# Function to search for the sentence in the transcriptions
-def search_transcriptions(es, index_name, sentence):
+def search_transcriptions(es, index_name, sentence, max_results=None):
+    """Search for a sentence in indexed transcriptions.
+    
+    Args:
+        es: Elasticsearch client
+        index_name: Name of the index to search
+        sentence: Search query string
+        max_results: Maximum number of results (default from config)
+    
+    Returns:
+        List of matching segments with highlights
+    """
+    max_results = max_results or config.MAX_SEARCH_RESULTS
+    
     query = {
+        "size": max_results,  # Limit results
         "query": {
             "bool": {
                 "should": [
-                    # First condition: lower, stop, stem, fuzzy
+                    # Strategy 1: Fuzzy with stemming and stop words
                     {
                         "multi_match": {
                             "query": sentence,
                             "fields": ["text"],
-                            "fuzziness": "AUTO",  # Apply fuzzy matching
-                            "analyzer": "custom_analyzer",  # Analyzer with lower, stop, stem
-                            "operator": "and"
+                            "fuzziness": "AUTO",
+                            "analyzer": "custom_analyzer",
+                            "operator": "and",
+                            "boost": 2.0  # Higher relevance
                         }
                     },
-                    # Second condition: lower, fuzzy only
+                    # Strategy 2: Fuzzy with lowercase only
                     {
                         "multi_match": {
                             "query": sentence,
                             "fields": ["text"],
-                            "fuzziness": "AUTO",  # Apply fuzzy matching
-                            "analyzer": "simple_analyzer",  # Analyzer with lower and fuzzy only
-                            "operator": "and"
+                            "fuzziness": "AUTO",
+                            "analyzer": "simple_analyzer",
+                            "operator": "and",
+                            "boost": 1.5
                         }
                     },
-                    # Third condition: Exact match (phrase match)
+                    # Strategy 3: Exact phrase match (highest priority)
                     {
                         "match_phrase": {
                             "text": {
-                                "query": sentence
+                                "query": sentence,
+                                "boost": 3.0
                             }
                         }
                     }
-                ]
+                ],
+                "minimum_should_match": 1
             }
         },
         "highlight": {
             "fields": {
                 "text": {
-                    "pre_tags": ["<em>"],  # Highlight start tag
-                    "post_tags": ["</em>"],  # Highlight end tag
+                    "pre_tags": ["<em>"],
+                    "post_tags": ["</em>"],
+                    "fragment_size": 150,
+                    "number_of_fragments": 3
                 }
             }
-        }
+        },
+        "sort": [
+            "_score",  # Sort by relevance first
+            {"start_time": {"order": "asc"}}  # Then by chronological order
+        ]
     }
 
-    response = es.search(index=index_name, body=query)
-    hits = response['hits']['hits']
+    try:
+        response = es.search(index=index_name, body=query)
+        hits = response['hits']['hits']
+        
+        logger.info(f"Search found {len(hits)} results (max: {max_results})")
 
-    # Collect matching segments with their start and end times
-    results = [{"text": hit['_source']['text'], "start_time": hit['_source']['start_time'], "end_time": hit['_source']['end_time'], "highlighted": hit.get('highlight', {}).get('text', [''])[0]} for hit in hits]
-    return results
+        # Collect matching segments
+        results = []
+        for hit in hits:
+            highlighted_text = hit.get('highlight', {}).get('text', [])
+            
+            results.append({
+                "text": hit['_source']['text'],
+                "start_time": hit['_source']['start_time'],
+                "end_time": hit['_source']['end_time'],
+                "video_id": hit['_source'].get('video_id', 'unknown'),
+                "score": hit['_score'],
+                "highlighted": highlighted_text[0] if highlighted_text else hit['_source']['text']
+            })
+        
+        return results
+    
+    except Exception as e:
+        logger.error(f"Search failed: {str(e)}")
+        return []
 
 def create_index_with_analyzers(es, index_name):
+    """Create Elasticsearch index with custom analyzers.
+    
+    Args:
+        es: Elasticsearch client
+        index_name: Name of the index to create
+    """
+    # Check if index already exists
+    if es.indices.exists(index=index_name):
+        logger.info(f"Index '{index_name}' already exists. Skipping creation.")
+        return
 
     index_body = {
         "settings": {
+            "number_of_shards": 1,
+            "number_of_replicas": 0,
             "analysis": {
                 "analyzer": {
-                    "simple_analyzer": {  # Define the simple analyzer here (lowercase only)
+                    "simple_analyzer": {
                         "type": "custom",
                         "tokenizer": "standard",
-                        "filter": [
-                            "lowercase"
-                        ]
+                        "filter": ["lowercase"]
                     },
                     "custom_analyzer": {
                         "type": "custom",
@@ -82,7 +157,7 @@ def create_index_with_analyzers(es, index_name):
                         "filter": [
                             "lowercase",
                             "stop",
-                            "stemmer"  # Use stemming instead of phonetic
+                            "stemmer"
                         ]
                     }
                 }
@@ -92,31 +167,33 @@ def create_index_with_analyzers(es, index_name):
             "properties": {
                 "text": {
                     "type": "text",
-                    "analyzer": "custom_analyzer"
+                    "analyzer": "custom_analyzer",
+                    "fields": {
+                        "simple": {
+                            "type": "text",
+                            "analyzer": "simple_analyzer"
+                        },
+                        "exact": {
+                            "type": "keyword"
+                        }
+                    }
                 },
                 "start_time": {
                     "type": "float"
                 },
                 "end_time": {
                     "type": "float"
+                },
+                "video_id": {
+                    "type": "keyword"
                 }
             }
         }
     }
 
-    # Check if index already exists, if yes, delete it
-    if es.indices.exists(index=index_name):
-        es.indices.delete(index=index_name)
-
-    # Create the index with the custom settings and mappings
-    es.indices.create(index=index_name, body=index_body)
-    print(f"Index '{index_name}' created with custom analyzers.")
-
-    
-    # Create the index with the custom settings and mappings
-    if not es.indices.exists(index=index_name):
+    try:
         es.indices.create(index=index_name, body=index_body)
-        print(f"Index '{index_name}' created with custom analyzers.")
-    else:
-        print(f"Index '{index_name}' already exists.")
-
+        logger.info(f"Index '{index_name}' created with custom analyzers.")
+    except Exception as e:
+        logger.error(f"Failed to create index: {str(e)}")
+        raise
