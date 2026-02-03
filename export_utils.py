@@ -26,7 +26,10 @@ def export_to_txt(segments, include_timestamps=True):
     
     if include_timestamps:
         for segment in segments:
-            timestamp = f"[{segment['start_time']:.2f}s - {segment['end_time']:.2f}s]"
+            # Support both 'start'/'end' and 'start_time'/'end_time' keys
+            start = segment.get('start_time', segment.get('start', 0))
+            end = segment.get('end_time', segment.get('end', 0))
+            timestamp = f"[{start:.2f}s - {end:.2f}s]"
             lines.append(f"{timestamp} {segment['text']}")
     else:
         lines = [segment['text'] for segment in segments]
@@ -66,13 +69,17 @@ def export_to_srt(segments):
     lines = []
     
     for i, segment in enumerate(segments, 1):
+        # Support both 'start'/'end' and 'start_time'/'end_time' keys
+        start = segment.get('start_time', segment.get('start', 0))
+        end = segment.get('end_time', segment.get('end', 0))
+        
         # Subtitle number
         lines.append(str(i))
         
         # Timestamps
-        start = format_time_srt(segment['start_time'])
-        end = format_time_srt(segment['end_time'])
-        lines.append(f"{start} --> {end}")
+        start_str = format_time_srt(start)
+        end_str = format_time_srt(end)
+        lines.append(f"{start_str} --> {end_str}")
         
         # Text
         lines.append(segment['text'])
@@ -95,11 +102,15 @@ def export_to_vtt(segments):
     lines = ['WEBVTT', '']
     
     for segment in segments:
-        # VTT uses dots instead of commas for milliseconds
-        start = format_time_srt(segment['start_time']).replace(',', '.')
-        end = format_time_srt(segment['end_time']).replace(',', '.')
+        # Support both 'start'/'end' and 'start_time'/'end_time' keys
+        start = segment.get('start_time', segment.get('start', 0))
+        end = segment.get('end_time', segment.get('end', 0))
         
-        lines.append(f"{start} --> {end}")
+        # VTT uses dots instead of commas for milliseconds
+        start_str = format_time_srt(start).replace(',', '.')
+        end_str = format_time_srt(end).replace(',', '.')
+        
+        lines.append(f"{start_str} --> {end_str}")
         lines.append(segment['text'])
         lines.append('')
     
