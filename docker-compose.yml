@@ -1,0 +1,66 @@
+version: '3.8'
+
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    container_name: textube-elasticsearch
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    networks:
+      - textube-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9200/_cluster/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: textube-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - textube-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    container_name: textube-app
+    ports:
+      - "5000:5000"
+    environment:
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
+      - RATELIMIT_STORAGE_URL=redis://redis:6379
+      - FLASK_ENV=development
+      - WHISPER_MODEL=base
+      - ENABLE_CACHE=True
+      - YOUTUBE_AUDIO_ONLY=True
+    volumes:
+      - ./uploads:/app/uploads
+      - ./cache:/app/cache
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - textube-network
+    restart: unless-stopped
+
+volumes:
+  es_data:
+    driver: local
+
+networks:
+  textube-network:
+    driver: bridge

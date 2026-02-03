@@ -59,15 +59,35 @@ input[type="submit"]:hover {
 
 .results li {
     background-color: #f9f9f9;
-    padding: 10px;
-    margin-bottom: 10px;
-    border: 1px solid #ddd;
+    padding: 15px;
+    margin-bottom: 15px;
+    border-left: 4px solid #4CAF50;
     border-radius: 4px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
 }
 
-.highlighted {
-    background-color: yellow;
+.results li:hover {
+    background-color: #f0f0f0;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+}
+
+.results li em {
+    background-color: #ffeb3b;
+    font-style: normal;
     font-weight: bold;
+    padding: 2px 4px;
+    border-radius: 2px;
+}
+
+.results-count {
+    color: #666;
+    font-style: italic;
+    margin-bottom: 15px;
+}
+
+.score {
+    color: #888;
+    font-size: 0.9em;
 }
 
 .loading {
