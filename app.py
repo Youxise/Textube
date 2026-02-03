@@ -251,9 +251,11 @@ def process_video():
         else:
             logger.warning("No results found for the search query")
         
-        # Store results in session for export
+        # Store full transcription and results in session for export
         session['last_results'] = {
             'results': results,
+            'transcription': transcription,
+            'segments': segments,
             'query': sentence,
             'video_id': video_id
         }
@@ -280,36 +282,21 @@ def process_video():
 # Export routes
 @app.route('/export/<format_type>')
 def export_results(format_type):
-    """Export last search results in various formats."""
+    """Export full transcription (not just search results)."""
     if 'last_results' not in session:
-        return jsonify({'error': 'No results to export'}), 400
+        return jsonify({'error': 'Aucune transcription disponible pour export'}), 400
     
     data = session['last_results']
-    results = data['results']
+    segments = data.get('segments', [])
     video_id = data.get('video_id', 'unknown')
     
+    # Only support TXT export for full transcription
     if format_type == 'txt':
-        content = export_to_txt(results, include_timestamps=True)
+        content = export_to_txt(segments, include_timestamps=True)
         mimetype = 'text/plain'
         filename = f'transcription_{video_id}.txt'
-    
-    elif format_type == 'json':
-        content = export_to_json(results, video_id)
-        mimetype = 'application/json'
-        filename = f'transcription_{video_id}.json'
-    
-    elif format_type == 'srt':
-        content = export_to_srt(results)
-        mimetype = 'text/plain'
-        filename = f'transcription_{video_id}.srt'
-    
-    elif format_type == 'vtt':
-        content = export_to_vtt(results)
-        mimetype = 'text/vtt'
-        filename = f'transcription_{video_id}.vtt'
-    
     else:
-        return jsonify({'error': 'Invalid format'}), 400
+        return jsonify({'error': 'Seul le format TXT est disponible'}), 400
     
     # Create in-memory file
     buffer = io.BytesIO(content.encode('utf-8'))
